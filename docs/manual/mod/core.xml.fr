@@ -4,6 +4,7 @@
 <!-- English Revision: 1934980 -->
 <!-- French translation : Lucien GENTIS -->
 <!-- Reviewed by : Vincent Deffontaines -->
+<!-- $LastChangedRevision$ -->
 
 <!--
  Licensed to the Apache Software Foundation (ASF) under one or more
@@ -54,7 +55,7 @@ d'acceptation</var></syntax>
     protocoles qui nécessitent l'envoi de données par le serveur en
     premier, comme <code>ftp:</code> ou <code>nntp</code>:</p>
     <highlight language="config">
-    AcceptFilter nntp none
+ AcceptFilter nntp none
     </highlight>
 
     <p>Les noms de protocoles par défaut sont <code>https</code> pour le
@@ -753,12 +754,16 @@ CGIVar REQUEST_URI current-uri
   </highlight>
 
   <note><title>Note</title>
-  <p>Dans tous les cas, la variable d’environnement CGI <code>REQUEST_URI</code>
-  contient l’URI complet, y compris la chaîne de paramètres. Cela est différent
-  pour la variable de serveur <code>%{REQUEST_URI}</code> utilisée dans
+  <p>Dans le mode <code>original-uri</code> (par défaut), la variable
+  d’environnement CGI <code>REQUEST_URI</code> contient l’URI original de la
+  ligne de requête, y compris la chaîne de paramètres si elle est présente.
+  Avec <code>current-uri</code>, <code>REQUEST_URI</code> est définie à partir
+  de l’URI actuellement traitée, et la chaîne de paramètres reste disponible
+  séparément dans <code>QUERY_STRING</code>. Cela est différent pour la
+  variable de serveur <code>%{REQUEST_URI}</code> utilisée dans
   <module>mod_rewrite</module> et les expressions de <a
-  href="../expr.html">ap_expr</a>, qui ne contient que la partie chemin (pas la
-  chaîne de paramètres).</p></note>
+  href="../expr.html">ap_expr</a>, qui ne contient que la partie chemin (sans
+  la chaîne de paramètres).</p></note>
 </usage>
 </directivesynopsis>
 
@@ -1893,8 +1898,19 @@ ErrorLogFormat "[%t] [%l] [pid %P] %F: %E: [client %a] %M"
 	connexion (voir le module
 	<module>mod_remoteip</module>)</td></tr>
 
+    <tr><td><code>%{b}a</code></td>
+        <td>Identique à <code>%a</code>, mais une adresse IPv6 est écrite entre
+	crochets, comme <code>[adresse]:port</code>, en accord avec la <a
+	href="https://www.rfc-editor.org/rfc/rfc5952#section-6">RFC 5952,
+	section 6</a>. Les drapeaux <code>b</code> et <code>c</code> peuvent
+	être combinés, comme dans <code>%{bc}a</code></td></tr>
+
     <tr><td><code>%A</code></td>
         <td>Adresse IP et port locaux</td></tr>
+
+    <tr><td><code>%{b}A</code></td>
+        <td>Identique à <code>%A</code>, mais une adresse IPv6 est écrite entre
+	crochets, comme avec <code>%{b}a</code></td></tr>	
 
     <tr><td><code>%{<em>name</em>}e</code></td>
         <td>Variable d'environnement de requête <em>name</em></td></tr>
@@ -3144,14 +3160,16 @@ sous-requêtes imbriquées</description>
 <name>LimitRequestBody</name>
 <description>limite la taille maximale du corps de la requête HTTP
 envoyée par le client</description>
-<syntax>LimitRequestBody <var>octets</var></syntax>
+<syntax>LimitRequestBody <var>bytes</var>[B|K|M|G]</syntax>
 <default>LimitRequestBody 1073741824</default>
 <contextlist><context>server config</context><context>virtual host</context>
 <context>directory</context><context>.htaccess</context>
 </contextlist>
 <override>All</override>
 <compatibility>Dans les versions 2.4.53 et antérieures du serveur HTTP Apache,
-la valeur par défaut était 0 (aucune limite)</compatibility>
+la valeur par défaut était 0 (aucune limite).
+Les suffixes <code>B</code>, <code>K</code>, <code>M</code> et <code>G</code>
+sont disponibles depuis la version 2.4.72 du serveur HTTP Apache.</compatibility>
 
 <usage>
     <p>Cette directive permet de spécifier la taille maximale d'un corps de
@@ -3184,6 +3202,12 @@ la valeur par défaut était 0 (aucune limite)</compatibility>
     :</p>
 
     <highlight language="config">LimitRequestBody 102400</highlight>
+
+    <p>La valeur peut être suivie de <code>K</code>, <code>M</code> ou
+    <code>G</code>, en capitales ou en minuscules, pour la spécifier en Ko, Mo
+    ou Go, sous la forme d’un multiple de 1024 ; <code>B</code> est aussi
+    accepté pour spécifier une valeur en octets. Par exemple, <code>100K</code>
+    est identique à <code>102400</code>.</p>
 
 </usage>
 </directivesynopsis>
@@ -3328,11 +3352,14 @@ HTTP</description>
 <name>LimitXMLRequestBody</name>
 <description>Définit la taille maximale du corps d'une requête au format
 XML</description>
-<syntax>LimitXMLRequestBody <var>octets</var></syntax>
+<syntax>LimitXMLRequestBody <var>bytes</var>[B|K|M|G]</syntax>
 <default>LimitXMLRequestBody 1000000</default>
 <contextlist><context>server config</context><context>virtual host</context>
 <context>directory</context><context>.htaccess</context></contextlist>
 <override>All</override>
+<compatibility>Les suffixes <code>B</code>, <code>K</code>, <code>M</code> et
+<code>G</code> sont disponibles depuis la version 2.4.72 du serveur HTTP
+Apache.</compatibility>
 
 <usage>
     <p>Taille maximale (en octets) du corps d'une requête au format XML.  Une
@@ -3343,6 +3370,12 @@ XML</description>
     pas compte de la mémoire consommée ailleurs et des requêtes simultanées, ce
     qui pourrait provoquer un dépassement de mémoire global du système.
     </p>
+
+    <p>La valeur peut être suivie de <code>K</code>, <code>M</code> ou
+    <code>G</code>, en capitales ou en minuscules, pour la spécifier en Ko, Mo
+    ou Go, sous la forme d’un multiple de 1024 ; <code>B</code> est aussi
+    accepté pour spécifier une valeur en octets. Par exemple, <code>1M</code>
+    est identique à <code>1048576</code>.</p>
 
     <p>Exemple :</p>
 
@@ -4017,7 +4050,7 @@ verrou pour tous les mutex ou seulement les mutex spécifiés</description>
 	Consultez la documentation du module pour plus d'informations.</p></li>
 
         <li><code>posixsem</code>
-        <p>Une variante de mutex basée sur un sémaphore Posix.</p>
+        <p>Une variante de mutex basée sur un sémaphore POSIX.</p>
 
         <note type="warning"><title>Avertissement</title>
         <p>La propriété du sémaphore n'est pas restituée si un thread du
@@ -4045,11 +4078,11 @@ verrou pour tous les mutex ou seulement les mutex spécifiés</description>
 
         <li><code>sem</code>
         <p>Sélection de la "meilleure" implémentation des sémaphores
-	disponible ; le choix s'effectue entre les sémaphores posix et
+	disponible ; le choix s'effectue entre les sémaphores POSIX et
 	IPC SystemV, dans cet ordre.</p></li>
 
         <li><code>pthread</code>
-        <p>Une variante de mutex à base de mutex de thread Posix
+        <p>Une variante de mutex à base de mutex de thread POSIX
 	inter-processus.</p>
 
         <note type="warning"><title>Avertissement</title>
