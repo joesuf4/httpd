@@ -3808,6 +3808,19 @@ PROXY_DECLARE(apr_status_t) ap_proxy_connect_uds(apr_socket_t *sock,
 #endif
 }
 
+PROXY_DECLARE(apr_interval_time_t) ap_proxy_worker_timeout(const proxy_worker *worker,
+                                                           const proxy_server_conf *conf,
+                                                           const server_rec *server)
+{
+    if (worker->s->timeout_set) {
+        return worker->s->timeout;
+    }
+    if (conf->timeout_set) {
+        return conf->timeout;
+    }
+    return server->timeout;
+}
+
 PROXY_DECLARE(apr_status_t) ap_proxy_check_connection(const char *scheme,
                                                       proxy_conn_rec *conn,
                                                       server_rec *server,
@@ -3863,6 +3876,12 @@ PROXY_DECLARE(apr_status_t) ap_proxy_check_connection(const char *scheme,
     }
 
     if (rv == APR_SUCCESS) {
+        /* Reused as-is: refresh the timeout, it may be stale from whoever
+         * last used this pooled connection. */
+        proxy_server_conf *conf = (proxy_server_conf *)
+            ap_get_module_config(server->module_config, &proxy_module);
+        apr_socket_timeout_set(conn->sock, ap_proxy_worker_timeout(worker, conf, server));
+
         if (APLOGtrace2(server)) {
             apr_sockaddr_t *local_addr = NULL;
             apr_socket_addr_get(&local_addr, APR_LOCAL, conn->sock);
@@ -4013,14 +4032,8 @@ PROXY_DECLARE(int) ap_proxy_connect_backend(const char *proxy_function,
             if (worker->s->conn_timeout_set) {
                 apr_socket_timeout_set(newsock, worker->s->conn_timeout);
             }
-            else if (worker->s->timeout_set) {
-                apr_socket_timeout_set(newsock, worker->s->timeout);
-            }
-            else if (conf->timeout_set) {
-                apr_socket_timeout_set(newsock, conf->timeout);
-            }
             else {
-                apr_socket_timeout_set(newsock, s->timeout);
+                apr_socket_timeout_set(newsock, ap_proxy_worker_timeout(worker, conf, s));
             }
             /* Set a keepalive option */
             if (worker->s->keepalive) {
@@ -4098,15 +4111,7 @@ PROXY_DECLARE(int) ap_proxy_connect_backend(const char *proxy_function,
         }
 
         /* Set a timeout on the socket */
-        if (worker->s->timeout_set) {
-            apr_socket_timeout_set(newsock, worker->s->timeout);
-        }
-        else if (conf->timeout_set) {
-            apr_socket_timeout_set(newsock, conf->timeout);
-        }
-        else {
-             apr_socket_timeout_set(newsock, s->timeout);
-        }
+        apr_socket_timeout_set(newsock, ap_proxy_worker_timeout(worker, conf, s));
 
         conn->sock = newsock;
 
