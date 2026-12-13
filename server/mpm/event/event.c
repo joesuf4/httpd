@@ -2172,27 +2172,34 @@ static void * APR_THREAD_FUNC listener_thread(apr_thread_t * thd, void *dummy)
                     if (ptrans == NULL) {
                         /* create a new transaction pool for each accepted socket */
                         apr_allocator_t *allocator = NULL;
-                        apr_thread_mutex_t *mutex = NULL;
+                        apr_pool_t *pmutex = NULL;
 
                         rc = apr_allocator_create(&allocator);
                         if (rc == APR_SUCCESS) {
-                            /* The mutex has to outlive apr_pool_clear(), which
-                             * recycles ptrans. It is allocated from pconns.
-                             * A pool that is destroyed instead of recycled
-                             * leaks the mutex until the child exits. */
-                            rc = apr_thread_mutex_create(&mutex,
-                                                         APR_THREAD_MUTEX_DEFAULT,
-                                                         pconns);
+                            /* Sibling of ptrans, created first. apr_pool_clear()
+                             * recycles ptrans and must not destroy the mutex.
+                             * pconns destruction then frees ptrans while this
+                             * pool is still alive. mpm_fdqueue.c frees it when
+                             * ptrans itself is destroyed. */
+                            rc = apr_pool_create(&pmutex, pconns);
                         }
                         if (rc == APR_SUCCESS) {
-                            apr_allocator_mutex_set(allocator, mutex);
-                            apr_allocator_max_free_set(allocator,
-                                                       ap_max_mem_free);
-                            rc = apr_pool_create_ex(&ptrans, pconns, NULL,
-                                                    allocator);
+                            apr_thread_mutex_t *mutex;
+
+                            apr_pool_tag(pmutex, "transaction-mutex");
+                            rc = apr_thread_mutex_create(&mutex,
+                                                         APR_THREAD_MUTEX_DEFAULT,
+                                                         pmutex);
                             if (rc == APR_SUCCESS) {
-                                apr_pool_tag(ptrans, "transaction");
-                                apr_allocator_owner_set(allocator, ptrans);
+                                apr_allocator_mutex_set(allocator, mutex);
+                                apr_allocator_max_free_set(allocator,
+                                                           ap_max_mem_free);
+                                rc = apr_pool_create_ex(&ptrans, pconns, NULL,
+                                                        allocator);
+                                if (rc == APR_SUCCESS) {
+                                    apr_pool_tag(ptrans, "transaction");
+                                    apr_allocator_owner_set(allocator, ptrans);
+                                }
                             }
                         }
                         if (rc != APR_SUCCESS) {
@@ -2200,11 +2207,14 @@ static void * APR_THREAD_FUNC listener_thread(apr_thread_t * thd, void *dummy)
                                          ap_server_conf, APLOGNO(03097)
                                          "Failed to create transaction pool");
                             if (allocator) {
+                                /* Not owned by a pool yet. Destroying pmutex
+                                 * runs the mutex cleanup; do not destroy the
+                                 * mutex here as well. */
                                 apr_allocator_mutex_set(allocator, NULL);
                                 apr_allocator_destroy(allocator);
                             }
-                            if (mutex) {
-                                apr_thread_mutex_destroy(mutex);
+                            if (pmutex) {
+                                apr_pool_destroy(pmutex);
                             }
                             resource_shortage = 1;
                             signal_threads(ST_GRACEFUL);

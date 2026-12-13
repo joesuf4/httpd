@@ -46,6 +46,7 @@
 #include "http_log.h"           /* For errors detected in basic auth common
                                  * support code... */
 #include "mod_core.h"
+#include "mpm_common.h"
 #include "util_charset.h"
 #include "util_ebcdic.h"
 #include "scoreboard.h"
@@ -1356,10 +1357,27 @@ AP_DECLARE(void) ap_get_mime_headers(request_rec *r)
 
 AP_DECLARE(request_rec *) ap_create_request(conn_rec *conn)
 {
+    apr_allocator_t *allocator = NULL;
     request_rec *r;
     apr_pool_t *p;
+    apr_status_t rv;
 
-    apr_pool_create(&p, conn->pool);
+    /* One thread runs the request. Give its pool an allocator of its
+     * own so its blocks stay off the connection freelist, and leave
+     * that allocator unlocked. A subrequest pool is a child of this
+     * one and uses the same allocator. */
+    rv = apr_allocator_create(&allocator);
+    if (rv == APR_SUCCESS) {
+        apr_allocator_max_free_set(allocator, ap_max_mem_free);
+        rv = apr_pool_create_ex(&p, conn->pool, NULL, allocator);
+    }
+    if (rv != APR_SUCCESS) {
+        if (allocator) {
+            apr_allocator_destroy(allocator);
+        }
+        ap_abort_on_oom();
+    }
+    apr_allocator_owner_set(allocator, p);
     apr_pool_tag(p, "request");
     r = apr_pcalloc(p, sizeof(request_rec));
     AP_READ_REQUEST_ENTRY((intptr_t)r, (uintptr_t)conn);

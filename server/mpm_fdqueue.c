@@ -52,6 +52,35 @@ struct fd_queue_elem_t
     apr_pool_t *p;
 };
 
+/* Event keeps a transaction pool's allocator mutex in a sibling pool so
+ * apr_pool_clear() can recycle the pool. Destroy that sibling afterwards.
+ * A mutex that lives in this pool or in an ancestor stays with that pool.
+ * Worker pools have no allocator mutex. Test ancestry before the destroy:
+ * the pool is gone after apr_pool_destroy(). */
+static void destroy_recycled_pool(apr_pool_t *pool)
+{
+    apr_allocator_t *allocator;
+    apr_thread_mutex_t *mutex = NULL;
+    apr_pool_t *pmutex = NULL;
+    int destroy_mutex_pool;
+
+    allocator = apr_pool_allocator_get(pool);
+    if (allocator != NULL) {
+        mutex = apr_allocator_mutex_get(allocator);
+    }
+    if (mutex != NULL) {
+        pmutex = apr_thread_mutex_pool_get(mutex);
+    }
+
+    destroy_mutex_pool = (pmutex != NULL
+                          && !apr_pool_is_ancestor(pmutex, pool)
+                          && !apr_pool_is_ancestor(pool, pmutex));
+    apr_pool_destroy(pool);
+    if (destroy_mutex_pool) {
+        apr_pool_destroy(pmutex);
+    }
+}
+
 static apr_status_t queue_info_cleanup(void *data_)
 {
     fd_queue_info_t *qi = data_;
@@ -66,7 +95,7 @@ static apr_status_t queue_info_cleanup(void *data_)
         }
         if (apr_atomic_casptr((void *)&qi->recycled_pools, first_pool->next,
                               first_pool) == first_pool) {
-            apr_pool_destroy(first_pool->pool);
+            destroy_recycled_pool(first_pool->pool);
         }
     }
 
@@ -228,7 +257,7 @@ void ap_queue_info_push_pool(fd_queue_info_t *queue_info,
     if (queue_info->max_recycled_pools >= 0) {
         apr_uint32_t n = apr_atomic_read32(&queue_info->recycled_pools_count);
         if (n >= queue_info->max_recycled_pools) {
-            apr_pool_destroy(pool_to_recycle);
+            destroy_recycled_pool(pool_to_recycle);
             return;
         }
         apr_atomic_inc32(&queue_info->recycled_pools_count);
@@ -392,7 +421,7 @@ void ap_queue_info_free_idle_pools(fd_queue_info_t *queue_info)
         ap_queue_info_pop_pool(queue_info, &p);
         if (p == NULL)
             break;
-        apr_pool_destroy(p);
+        destroy_recycled_pool(p);
     }
     apr_atomic_set32(&queue_info->recycled_pools_count, 0);
 }
