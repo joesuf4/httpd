@@ -1,0 +1,48 @@
+#0  0x00007fff830ff03b in ossl_sa_set (sa=0x12788cc0, posn=7216464, val=0x1442f2a0,
+                                                      val@entry=0x7fff77955980) at crypto/sparse_array.c:205
+#1  0x00007fff82fec29f in ossl_sa_CTX_TABLE_ENTRY_set (val=0x7fff77955980, n=<optimized out>,
+                                                      sa=<optimized out>) at crypto/threads_common.c:394
+#2  CRYPTO_THREAD_set_local_ex (id=id@entry=CRYPTO_THREAD_LOCAL_DRBG_PRIV_KEY, ctx=<optimized out>,
+                                                      ctx@entry=0x6e1d50,
+                                                      data=data@entry=0x1442f2a0) at crypto/threads_common.c:394
+#3  0x00007fff830b5d77 in rand_get0_private (dgbl=0x6e2370, ctx=0x6e1d50) at crypto/rand/rand_lib.c:991
+#4  RAND_priv_bytes_ex (ctx=0x6e1d50, buf=0x1442a5d0 "", num=32, strength=0) at crypto/rand/rand_lib.c:395
+#5  0x00007fff82f37126 in ecx_gen (gctx=0x14369640) at providers/implementations/keymgmt/ecx_kmgmt.c:729
+#6  x25519_gen (genctx=0x14369640, osslcb=<optimized out>, cbarg=<optimized out>) at providers/implementations/keymgmt/ecx_kmgmt.c:774
+#7  0x00007fff836bc7e1 in evp_keymgmt_gen (keymgmt=0x139a050, genctx=0x14369640, cb=0x7fff836c6e00
+                                                      <ossl_callback_to_pkey_gencb>,
+                                                      cbarg=0x142ceee0) at
+                                                      crypto/evp/keymgmt_meth.c:484
+#8  0x00007fff836bb945 in evp_keymgmt_util_gen (target=0x1408d9d0, keymgmt=0x139a050,
+                                                      genctx=<optimized out>, cb=<optimized out>,
+                                                      cbarg=<optimized out>) at crypto/evp/keymgmt_lib.c:528
+#9  0x00007fff836c71f5 in EVP_PKEY_generate (ctx=ctx@entry=0x142ceee0,
+                                                      ppkey=ppkey@entry=0x7fff77955ac8) at crypto/evp/pmeth_gn.c:162
+#10 0x00007fff836c73aa in EVP_PKEY_keygen (ctx=ctx@entry=0x142ceee0,
+                                                      ppkey=ppkey@entry=0x7fff77955ac8) at
+                                                      crypto/evp/pmeth_gn.c:215
+#11 0x00007fff82b969ba in ssl_generate_pkey (s=s@entry=0x143ad020, pm=pm@entry=0x12587ae0) at ssl/s3_lib.c:5389
+#12 0x00007fff82c2608f in tls_construct_stoc_key_share (s=0x143ad020, pkt=0x7fff77957c70,
+                                                      context=<optimized out>, x=<optimized out>,
+                                                      chainidx=<optimized out>) at ssl/statem/extensions_srvr.c:2134
+#13 0x00007fff82c189a2 in tls_construct_extensions (s=s@entry=0x143ad020,
+                                                      pkt=pkt@entry=0x7fff77957c70, context=512,
+                                                      x=x@entry=0x0, chainidx=chainidx@entry=0) at ssl/statem/extensions.c:1246
+#14 0x00007fff82c3a739 in tls_construct_server_hello (s=0x143ad020, pkt=0x7fff77957c70) at ssl/statem/statem_srvr.c:3158
+#15 0x00007fff82c285a2 in write_state_machine (s=0x143ad020) at ssl/statem/statem.c:959
+#16 state_machine (s=0x143ad020, server=1) at ssl/statem/statem.c:510
+#17 0x00007fff82ba8ef7 in SSL_do_handshake (s=0x143ad020) at ssl/ssl_lib.c:5427
+#18 0x00000000004c97fb in ssl_io_filter_handshake (filter_ctx=0x13ce0f10) at ssl_engine_io.c:1493
+#19 0x00000000004cb0ed in ssl_io_filter_input (f=0x144eb0b0, bb=0x143abf40, mode=AP_MODE_INIT,
+                                                      block=<optimized out>, readbytes=0) at ssl_engine_io.c:1687
+#20 0x00000000004bec5a in ssl_hook_process_connection (c=0x1469e150) at mod_ssl.c:702
+#21 ssl_hook_process_connection (c=0x1469e150) at mod_ssl.c:690
+#22 0x00000000004ab6ca in ap_run_process_connection (c=c@entry=0x1469e150) at connection.c:42
+#23 0x00007fffb910fff5 in process_socket (thd=thd@entry=0xbb16d90, p=<optimized out>,
+                                                      sock=<optimized out>, cs=0x142df400,
+                                                      my_child_num=my_child_num@entry=0,
+                                                      my_thread_num=my_thread_num@entry=81) at event.c:1184
+#24 0x00007fffb9110e73 in worker_thread (thd=0xbb16d90, dummy=<optimized out>) at event.c:2416
+#25 0x00007fffbea71843 in _thrp_setup () from /lib/64/libc.so.1
+#26 0x00007fffbea71b40 in ?? () from /lib/64/libc.so.1
+#27 0x0000000000000000 in ?? ()

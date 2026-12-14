@@ -1,0 +1,17 @@
+See this email thread for a good idea tossed out the window for performance raisons.
+
+    https://www.mail-archive.com/dev@httpd.apache.org/msg68108.html
+
+Now we have the best of both worlds- no more use after free when the connection pool recycles while mod_ssl's BIO
+context still holds active pointers to pool/bucket data. No more data corruption because http2 request_rec threads
+are simultaneously creating/destroying buckets with c->bucket_alloc without a mutex.
+
+And no more performance drag for those same http2 request_rec threads because r->pool's allocator no longer inherits
+the mutex from c->pool (ptrans).  Even a useless weenie tot like Brane would be happier somehow.
+
+What happened with the latest AI patches for mod_ssl/mod_http2 last week is that they deferred BIO free to the point
+where the code in ssl_engine_io.c that reassigns outctx->rc now clobbers a recycled ptrans pool’s reallocated data at
+those same addresses.  This race condition surely can be triggered on a lightly loaded server, since it involves
+immediately sequential connections.
+
+Unknown if it is exploitable given that the clobbered data structures aren’t obviously user inputs, but that’s the concern here.

@@ -1,0 +1,30 @@
+(gdb) p *avail_recs
+$2 = {sub_req = 0x1c7ca6e0, mime_type = 0x1c9ee550 "text/html", file_name = 0x1c83bea0 "index.html.ar", body = 0, content_encoding = 0x0,
+  content_languages = 0x16fb1b80, content_charset = 0x7fffb3f02c38 "", description = 0x7fffb3f02c38 "", lang_quality = 1, encoding_quality = 1,
+  charset_quality = 1, mime_type_quality = 0.00999999978, source_quality = 1, level = 2, bytes = -1, lang_index = -1, is_pseudo_html = 1,
+  level_matched = 0, mime_stars = 1, definite = 0}
+(gdb) p *avail_recs->content_languages
+$3 = {pool = 0x1a646250, elt_size = 8, nelts = 1, nalloc = 2, elts = 0x0}
+(gdb) p *$3.pool
+$4 = {parent = 0x19c0fd40, child = 0x1c7d40a0, sibling = 0x1d26a0a0, ref = 0x11652f40, cleanups = 0x0, free_cleanups = 0x0, allocator = 0xba96b90,
+  subprocesses = 0x0, abort_fn = 0x4796c0 <abort_on_oom>, user_data = 0xd4176c0, tag = 0x470e99 "subrequest", joined = 0x0, nodes = 0x1a035900,
+  file_line = 0x4718d2 "request.c:2037", creation_flags = 0, stat_alloc = 63, stat_total_alloc = 63, stat_clear = 0, owner = 500, mutex = 0x1c0aff40,
+  pre_cleanups = 0x0}
+(gdb) bt
+#0  0x00007fffb3f05b4c in set_language_quality (variant=<optimized out>, neg=0x134bd750) at mod_negotiation.c:1703
+#1  best_match (pbest=0x7fff645ccd28, neg=0x134bd750) at mod_negotiation.c:2351
+#2  do_negotiation (r=r@entry=0x1ca63590, neg=neg@entry=0x134bd750, bestp=bestp@entry=0x7fff645ccd28, prefer_scripts=<optimized out>)
+    at mod_negotiation.c:2861
+#3  0x00007fffb3f07b5c in handle_multi (r=0x1ca63590) at mod_negotiation.c:3104
+#4  0x0000000000496b6a in ap_run_type_checker (r=r@entry=0x1ca63590) at request.c:88
+#5  0x00000000004993b1 in ap_process_request_internal (r=r@entry=0x1ca63590) at request.c:412
+#6  0x00000000004b8ce0 in ap_process_async_request (r=0x1ca63590) at http_request.c:451
+#7  0x00000000004b4ebc in ap_process_http_async_connection (c=0x1ca974b0) at http_core.c:155
+#8  ap_process_http_connection (c=0x1ca974b0) at http_core.c:246
+#9  0x00000000004ab95a in ap_run_process_connection (c=c@entry=0x1ca974b0) at connection.c:42
+#10 0x00007fffb91101f5 in process_socket (thd=thd@entry=0x4ad3a90, p=<optimized out>, sock=<optimized out>, cs=0x1ca9e4d0,
+    my_child_num=my_child_num@entry=0, my_thread_num=my_thread_num@entry=241) at event.c:1190
+#11 0x00007fffb9111083 in worker_thread (thd=0x4ad3a90, dummy=<optimized out>) at event.c:2437
+#12 0x00007fffbea71843 in _thrp_setup () from /lib/64/libc.so.1
+#13 0x00007fffbea71b40 in ?? () from /lib/64/libc.so.1
+#14 0x0000000000000000 in ?? ()

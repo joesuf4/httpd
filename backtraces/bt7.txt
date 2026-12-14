@@ -1,0 +1,36 @@
+Thread 141 (LWP 141):
+warning: Unexpected size of section `.reg2/141' in core file.
+#0  0x00007fffbe9577d0 in memcpy () from /lib/64/libc.so.1
+#1  0x00007fff83b2959c in apr_array_copy (p=0x20d2dc90, arr=0x21bebc80) at tables/apr_tables.c:175
+#2  0x0000000000495f40 in prep_walk_cache (t=t@entry=1, r=r@entry=0x189a3120) at request.c:489
+#3  0x0000000000498c08 in ap_location_walk (r=r@entry=0x189a3120) at request.c:1487
+#4  0x00000000004990e1 in walk_location_and_if (r=0x189a3120) at request.c:168
+#5  0x000000000049933c in ap_process_request_internal (r=r@entry=0x189a3120) at request.c:294
+#6  0x000000000049a1f0 in ap_sub_req_method_uri (method=method@entry=0x470eb4 "GET", new_uri=0x213fe2a0 "/", r=r@entry=0x174ceb20, next_filter=0x25ad7130) at request.c:2305
+#7  0x000000000049a233 in ap_sub_req_lookup_uri (new_uri=<optimized out>, r=r@entry=0x174ceb20, next_filter=<optimized out>) at request.c:2317
+#8  0x00007fff7f90266b in XS_Apache2__RequestRec_lookup_uri (my_perl=0x20a0e1a0, cv=<optimized out>) at SubRequest.xs:163
+#9  0x00007fffbc1247db in Perl_pp_entersub (my_perl=0x20a0e1a0) at pp_hot.c:5555
+#10 0x00007fffbc119bd6 in Perl_runops_standard (my_perl=0x20a0e1a0) at run.c:42
+#11 0x00007fffbc02e3f7 in Perl_call_sv (my_perl=my_perl@entry=0x20a0e1a0, sv=<optimized out>, flags=flags@entry=10) at perl.c:3150
+#12 0x00007fffb0a2d47e in modperl_callback (my_perl=my_perl@entry=0x20a0e1a0, handler=<optimized out>, p=p@entry=0x23ccd1e0, r=r@entry=0x174ceb20, s=s@entry=0x5991490, args=<optimized out>) at modperl_callback.c:101
+#13 0x00007fffb0a2db59 in modperl_callback_run_handlers (idx=idx@entry=6, type=type@entry=3, r=r@entry=0x174ceb20, c=c@entry=0x0, s=0x5991490, pconf=pconf@entry=0x0, plog=0x0, ptemp=0x0, run_mode=MP_HOOK_RUN_FIRST) at modperl_callback.c:236
+#14 0x00007fffb0a2e173 in modperl_callback_per_dir (idx=idx@entry=6, r=r@entry=0x174ceb20, run_mode=run_mode@entry=MP_HOOK_RUN_FIRST) at modperl_callback.c:342
+#15 0x00007fffb0a2695c in modperl_response_handler_run (r=0x174ceb20) at mod_perl.c:1024
+#16 modperl_response_handler (r=0x174ceb20) at mod_perl.c:1051
+#17 0x00000000004a20da in ap_run_handler (r=r@entry=0x174ceb20) at config.c:169
+#18 0x00000000004a2696 in ap_invoke_handler (r=r@entry=0x174ceb20) at config.c:443
+#19 0x00000000004b8cf3 in ap_process_async_request (r=0x174ceb20) at http_request.c:453
+#20 0x00000000004b8f32 in ap_process_request (r=r@entry=0x174ceb20) at http_request.c:488
+#21 0x00007fffb8323f3b in c2_process (c=0x23b51fe0, conn_ctx=0x2319a450) at h2_c2.c:797
+--Type <RET> for more, q to quit, c to continue without paging--q
+Quit
+(gdb) t 141
+[Switching to thread 141 (LWP 141)]
+#0  0x00007fffbe9577d0 in memcpy () from /lib/64/libc.so.1
+(gdb) f 1
+#1  0x00007fff83b2959c in apr_array_copy (p=0x20d2dc90, arr=0x21bebc80) at tables/apr_tables.c:175
+175         memcpy(res->elts, arr->elts, arr->elt_size * arr->nelts);
+(gdb) p *arr
+$2 = {pool = 0x23ccd1e0, elt_size = 16, nelts = 1, nalloc = 4, elts = 0x0}
+(gdb) p *res
+$3 = {pool = 0x20d2dc90, elt_size = 16, nelts = 0, nalloc = 4, elts = 0x2465cc80 ""}

@@ -1,0 +1,28 @@
+#0  apr_bucket_alloc (size=96, size@entry=64, list=list@entry=0x0) at buckets/apr_buckets_alloc.c:165
+#1  0x00007fff8731d243 in apr_bucket_transient_create (buf=buf@entry=0x10a5d633 "\027\003\003", length=length@entry=39, list=0x0) at buckets/apr_buckets_simple.c:113
+#2  0x00000000004c7263 in bio_filter_out_write (bio=0x42b0a50, in=0x10a5d633 "\027\003\003", inl=39) at ssl_engine_io.c:224
+#3  0x00007fff835dfd63 in bwrite_conv (bio=<optimized out>, data=<optimized out>, datal=<optimized out>, written=0x7fff631fb498) at crypto/bio/bio_meth.c:79
+#4  0x00007fff835dd92e in bio_write_intern (written=<synthetic pointer>, dlen=39, data=0x10a5d633, b=0x42b0a50) at crypto/bio/bio_lib.c:375
+#5  BIO_write (b=0x42b0a50, data=0x10a5d633, dlen=dlen@entry=39) at crypto/bio/bio_lib.c:397
+#6  0x00007fff82c106c0 in tls_retry_write_records (rl=<optimized out>) at ssl/record/methods/tls_common.c:2006
+#7  tls_retry_write_records (rl=0x574c510) at ssl/record/methods/tls_common.c:1925
+#8  0x00007fff82c08154 in ssl3_write_bytes (ssl=0x1157b090, type=23 '\027', buf_=0x10af0e88, len=<optimized out>, written=0x7fff631fbb88) at ssl/record/rec_layer_s3.c:475
+#9  0x00007fff82ba6084 in ssl_write_internal (s=s@entry=0x1157b090, buf=0x10af0e88, num=<optimized out>, flags=flags@entry=0, written=written@entry=0x7fff631fbb88) at ssl/ssl_lib.c:2838
+#10 0x00007fff82ba63db in SSL_write (s=0x1157b090, buf=buf@entry=0x10af0e88, num=num@entry=17) at ssl/ssl_lib.c:2938
+#11 0x00000000004caab0 in ssl_filter_write (len=<optimized out>, data=<optimized out>, f=0x11490ba0) at ssl_engine_io.c:918
+#12 ssl_io_filter_output (f=0x11490ba0, bb=0x57568d0) at ssl_engine_io.c:2070
+#13 0x00007fffb8321325 in pass_output (io=io@entry=0x100b4de0, flush=flush@entry=1) at h2_c1_io.c:284
+#14 0x00007fffb8321831 in h2_c1_io_assure_flushed (io=io@entry=0x100b4de0) at h2_c1_io.c:343
+#15 0x00007fffb83361ea in h2_session_shutdown (session=0x100b4da0, error=0, h2_error=0, msg=0x0, force_close=<optimized out>) at h2_session.c:843
+#16 0x00007fffb8334bc0 in h2_session_shutdown (force_close=<optimized out>, msg=<optimized out>, h2_error=<optimized out>, error=<optimized out>, session=<optimized out>) at h2_session.c:1629
+#17 h2_session_ev_bad_client (msg=<optimized out>, arg=<optimized out>, session=<optimized out>) at h2_session.c:1664
+#18 h2_session_dispatch_event (session=<optimized out>, ev=<optimized out>, arg=<optimized out>, msg=<optimized out>) at h2_session.c:1875
+#19 0x00007fffb8321fb1 in h2_c1_read (session=session@entry=0x100b4da0) at h2_c1_io.c:532
+#20 0x00007fffb8336b1f in h2_session_process (session=0x100b4da0, async=1, pkeepalive=pkeepalive@entry=0x7fff631fbe0c) at h2_session.c:2033
+#21 0x00007fffb831fddc in h2_c1_run (c=0x4aebfb0) at h2_c1.c:135
+#22 0x00000000004ab6ca in ap_run_process_connection (c=c@entry=0x4aebfb0) at connection.c:42
+#23 0x00007fffb910fff5 in process_socket (thd=thd@entry=0xe6319d0, p=<optimized out>, sock=<optimized out>, cs=0x42172b0, my_child_num=my_child_num@entry=0, my_thread_num=my_thread_num@entry=250) at event.c:1184
+#24 0x00007fffb9110e73 in worker_thread (thd=0xe6319d0, dummy=<optimized out>) at event.c:2416
+#25 0x00007fffbea71843 in _thrp_setup () from /lib/64/libc.so.1
+#26 0x00007fffbea71b40 in ?? () from /lib/64/libc.so.1
+#27 0x0000000000000000 in ?? ()

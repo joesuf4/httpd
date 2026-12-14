@@ -1,0 +1,28 @@
+#0  0x00007fffb832d801 in mplx_pollset_poll (on_ctx=0x6d5b720, on_stream_output=0x7fffb8332610 <on_stream_output>, on_stream_input=0x7fffb8332760 <on_stream_input>, timeout=0, m=0x9d4dbe0) at h2_mplx.c:1319
+#1  h2_mplx_c1_poll (m=0x9d4dbe0, timeout=timeout@entry=0, on_stream_input=on_stream_input@entry=0x7fffb8332760 <on_stream_input>, on_stream_output=on_stream_output@entry=0x7fffb8332610 <on_stream_output>, on_ctx=on_ctx@entry=0x6d5b720) at h2_mplx.c:705
+#2  0x00007fffb83367ec in h2_session_process (session=0x6d5b720, async=1, pkeepalive=pkeepalive@entry=0x7fff67fafdcc) at h2_session.c:2078
+#3  0x00007fffb831fddc in h2_c1_run (c=0x51e83b0) at h2_c1.c:135
+#4  0x00000000004ab95a in ap_run_process_connection (c=c@entry=0x51e83b0) at connection.c:42
+#5  0x00007fffb91101f5 in process_socket (thd=thd@entry=0x956ac10, p=<optimized out>, sock=<optimized out>, cs=0xf406f10, my_child_num=my_child_num@entry=0, my_thread_num=my_thread_num@entry=212) at event.c:1190
+#6  0x00007fffb9111083 in worker_thread (thd=0x956ac10, dummy=<optimized out>) at event.c:2437
+#7  0x00007fffbea71843 in _thrp_setup () from /lib/64/libc.so.1
+#8  0x00007fffbea71b40 in ?? () from /lib/64/libc.so.1
+#9  0x0000000000000000 in ?? ()
+
+Thread 469 (LWP 470):
+--Type <RET> for more, q to quit, c to continue without paging--q
+Quit
+(gdb) t 470
+[Switching to thread 470 (LWP 471)]
+#0  0x00007fffb832d801 in mplx_pollset_poll (on_ctx=0x6d5b720, on_stream_output=0x7fffb8332610 <on_stream_output>,
+    on_stream_input=0x7fffb8332760 <on_stream_input>, timeout=0, m=0x9d4dbe0) at h2_mplx.c:1319
+1319                        APR_ARRAY_PUSH(m->streams_ev_in, h2_stream*) = m->stream0;
+(gdb) p *m
+$1 = {child_num = 23707, id = 15, c1 = 0x51e83b0, pool = 0x2365930, in_stream_cleanup = 0, stream0 = 0x2365b00, s = 0x5221b80, shutdown = 0, aborted = 0,
+  polling = 1, producer = 0xf53970, streams = 0x13eb8b0, shold = 0x116453f0, spurge = 0x3191ac0, q = 0x84c5b60, stream_max_mem = 32768, max_streams = 100,
+  max_stream_id_started = 1, processing_count = 0, processing_limit = 6, processing_max = 100, last_mood_change = 1797135176417197,
+  mood_update_interval = 100000, irritations_since = 4294967295, lock = 0x87378f0, join_wait = 0x0, pollset = 0x23091b0, streams_ev_in = 0xdf70100,
+  streams_ev_out = 0xcfe2530, poll_lock = 0xdf6ff50, streams_input_read = 0x10aa8680, streams_output_written = 0x10aa8c20, workers = 0x30d5b40,
+  max_spare_transits = 3, c2_transits = 0x2ca3e40}
+(gdb) p *m->streams_ev_in
+$2 = {pool = 0x2365930, elt_size = 8, nelts = 1, nalloc = 10, elts = 0x0}

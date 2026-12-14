@@ -1,0 +1,61 @@
+(gdb) bt
+#0  try_alias_list (r=r@entry=0x1d260970, aliases=0x14e54cc0, is_redir=is_redir@entry=1, status=status@entry=0x7fff8b47e50c) at mod_alias.c:531
+#1  0x00007fffb3902f04 in fixup_redir (r=0x1d260970) at mod_alias.c:696
+#2  0x0000000000496a2a in ap_run_fixups (r=r@entry=0x1d260970) at request.c:86
+#3  0x00000000004993c9 in ap_process_request_internal (r=r@entry=0x1d260970) at request.c:416
+#4  0x000000000049a1f0 in ap_sub_req_method_uri (method=method@entry=0x470eb4 "GET", new_uri=0xd6d7420 "/", r=r@entry=0x1d313d20, next_filter=0x1bc0c060)
+    at request.c:2305
+#5  0x000000000049a233 in ap_sub_req_lookup_uri (new_uri=<optimized out>, r=r@entry=0x1d313d20, next_filter=<optimized out>) at request.c:2317
+#6  0x00007fff7f90266b in XS_Apache2__RequestRec_lookup_uri (my_perl=0xe0d1bc0, cv=<optimized out>) at SubRequest.xs:163
+#7  0x00007fffbc1247db in Perl_pp_entersub (my_perl=0xe0d1bc0) at pp_hot.c:5555
+#8  0x00007fffbc119bd6 in Perl_runops_standard (my_perl=0xe0d1bc0) at run.c:42
+#9  0x00007fffbc02e3f7 in Perl_call_sv (my_perl=my_perl@entry=0xe0d1bc0, sv=<optimized out>, flags=flags@entry=10) at perl.c:3150
+#10 0x00007fffb0a2d47e in modperl_callback (my_perl=my_perl@entry=0xe0d1bc0, handler=<optimized out>, p=p@entry=0x1914d330, r=r@entry=0x1d313d20,
+    s=s@entry=0x870c6b0, args=<optimized out>) at modperl_callback.c:101
+#11 0x00007fffb0a2db59 in modperl_callback_run_handlers (idx=idx@entry=6, type=type@entry=3, r=r@entry=0x1d313d20, c=c@entry=0x0, s=0x870c6b0,
+    pconf=pconf@entry=0x0, plog=0x0, ptemp=0x0, run_mode=MP_HOOK_RUN_FIRST) at modperl_callback.c:236
+#12 0x00007fffb0a2e173 in modperl_callback_per_dir (idx=idx@entry=6, r=r@entry=0x1d313d20, run_mode=run_mode@entry=MP_HOOK_RUN_FIRST)
+    at modperl_callback.c:342
+#13 0x00007fffb0a2695c in modperl_response_handler_run (r=0x1d313d20) at mod_perl.c:1024
+#14 modperl_response_handler (r=0x1d313d20) at mod_perl.c:1051
+#15 0x00000000004a20da in ap_run_handler (r=r@entry=0x1d313d20) at config.c:169
+#16 0x00000000004a2696 in ap_invoke_handler (r=r@entry=0x1d313d20) at config.c:443
+#17 0x00000000004b8cf3 in ap_process_async_request (r=0x1d313d20) at http_request.c:453
+#18 0x00000000004b8f32 in ap_process_request (r=r@entry=0x1d313d20) at http_request.c:488
+#19 0x00007fffb8323f3b in c2_process (c=0x19b12f00, conn_ctx=0x123ff890) at h2_c2.c:797
+#20 h2_c2_hook_process (c=0x19b12f00) at h2_c2.c:950
+#21 0x00000000004ab95a in ap_run_process_connection (c=c@entry=0x19b12f00) at connection.c:42
+#22 0x00007fffb83248bf in h2_c2_process (c2=c2@entry=0x19b12f00, thread=thread@entry=0xae18780, worker_id=<optimized out>) at h2_c2.c:722
+#23 0x00007fffb834205d in slot_run (thread=0xae18780, wctx=0x54cd448) at h2_workers.c:299
+#24 0x00007fffbea71843 in _thrp_setup () from /lib/64/libc.so.1
+#25 0x00007fffbea71b40 in ?? () from /lib/64/libc.so.1
+#26 0x0000000000000000 in ?? ()
+(gdb) f 0
+#0  try_alias_list (r=r@entry=0x1d260970, aliases=0x14e54cc0, is_redir=is_redir@entry=1, status=status@entry=0x7fff8b47e50c) at mod_alias.c:531
+531             if (alias->regexp) {
+(gdb) p *aliases
+$3 = {pool = 0x1222c2c0, elt_size = 40, nelts = 3, nalloc = 3, elts = 0x0}
+
+
+
+Thread 487 (LWP 488):
+#0  0x00007fffbea790ca in yield () from /lib/64/libc.so.1
+#1  0x00007fffbea67307 in preempt () from /lib/64/libc.so.1
+#2  0x00007fffbea6930f in pthread_mutex_unlock () from /lib/64/libc.so.1
+#3  0x00007fffbe997f91 in free () from /lib/64/libc.so.1
+#4  0x00007fff83b311d0 in pool_clear_debug (pool=pool@entry=0x1d248b60, file_line=<optimized out>) at memory/unix/apr_pools.c:1878
+#5  0x00007fff83b30fa2 in pool_destroy_debug (pool=0x1d248b60, file_line=<optimized out>) at memory/unix/apr_pools.c:1937
+#6  0x00007fff83b31058 in pool_clear_debug (pool=pool@entry=0x1c432630, file_line=0x7fffb831a21b "h2_c2.c:154") at memory/unix/apr_pools.c:1852
+#7  0x00007fff83b30fa2 in pool_destroy_debug (pool=0x1c432630, file_line=<optimized out>) at memory/unix/apr_pools.c:1937
+#8  0x00007fff83b31839 in apr_pool_destroy_debug (pool=0x1c432630, file_line=0x7fffb831a21b "h2_c2.c:154") at memory/unix/apr_pools.c:1986
+#9  0x00007fffb8324431 in h2_c2_destroy (c2=<optimized out>) at h2_c2.c:154
+#10 0x00007fffb832c10e in c1_purge_streams (m=m@entry=0x11c1a4b0) at h2_mplx.c:664
+#11 0x00007fffb832da58 in h2_mplx_c1_poll (m=0x11c1a4b0, timeout=timeout@entry=0, on_stream_input=on_stream_input@entry=0x7fffb8332760 <on_stream_input>, on_stream_output=on_stream_output@entry=0x7fffb8332610 <on_stream_output>, on_ctx=on_ctx@entry=0x11b41610) at h2_mplx.c:703
+#12 0x00007fffb83367ec in h2_session_process (session=0x11b41610, async=1, pkeepalive=pkeepalive@entry=0x7fff65dc0dac) at h2_session.c:2078
+#13 0x00007fffb831fddc in h2_c1_run (c=0x860f120) at h2_c1.c:135
+#14 0x00000000004ab95a in ap_run_process_connection (c=c@entry=0x860f120) at connection.c:42
+#15 0x00007fffb911029f in process_socket (thd=<optimized out>, p=<optimized out>, sock=<optimized out>, cs=0x11624070, my_child_num=<optimized out>, my_thread_num=<optimized out>) at event.c:1210
+#16 0x00007fffb9111123 in worker_thread (thd=0xc5b45a0, dummy=<optimized out>) at event.c:2465
+#17 0x00007fffbea71843 in _thrp_setup () from /lib/64/libc.so.1
+#18 0x00007fffbea71b40 in ?? () from /lib/64/libc.so.1
+#19 0x0000000000000000 in ?? ()
