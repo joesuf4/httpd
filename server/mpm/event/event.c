@@ -257,7 +257,7 @@ struct event_conn_state_t {
      *  connection's socket while it processes it, -1 once unpublished (see
      *  unpublish_worker_socket()) */
     int tslot;
-    unsigned int 
+    unsigned int
         /** Is lingering close from defer_lingering_close()? */
         deferred_linger :1,
         /** Has ap_start_lingering_close() been called? */
@@ -345,7 +345,7 @@ static struct timeout_queue *TO_QUEUE_MAKE(apr_pool_t *p, apr_time_t t,
                                            struct timeout_queue *ref)
 {
     struct timeout_queue *q;
-                                           
+
     q = apr_pcalloc(p, sizeof *q);
     APR_RING_INIT(&q->head, event_conn_state_t, timeout_list);
     q->total = (ref) ? ref->total : apr_pcalloc(p, sizeof *q->total);
@@ -430,7 +430,7 @@ typedef struct event_retained_data {
     int hold_off_on_exponential_spawning;
 } event_retained_data;
 static event_retained_data *retained;
- 
+
 typedef struct event_child_bucket {
     ap_pod_t *pod;
     ap_listen_rec *listeners;
@@ -1315,7 +1315,7 @@ static void process_socket(apr_thread_t *thd, apr_pool_t * p, apr_socket_t * soc
         /* Flush all pending outputs before going to CONN_STATE_KEEPALIVE or
          * straight to CONN_STATE_PROCESSING if inputs are pending already.
          */
-        
+
         ap_update_child_status(cs->sbh, SERVER_BUSY_WRITE, NULL);
         while (output_filter->next != NULL) {
             output_filter = output_filter->next;
@@ -1682,7 +1682,7 @@ static apr_status_t event_register_timed_callback(apr_time_t t,
     /* XXXXX: optimize */
     te->when = t + apr_time_now();
 
-    { 
+    {
         apr_time_t next_expiry;
 
         /* Okay, add sorted by when.. */
@@ -1749,7 +1749,7 @@ static void process_lingering_close(event_conn_state_t *cs)
             close_connection(cs);
             return;
         }
-        
+
         /* All nonblocking from now, no need for APR_INCOMPLETE_READ either */
         apr_socket_timeout_set(csd, 0);
         apr_socket_opt_set(csd, APR_INCOMPLETE_READ, 0);
@@ -2184,23 +2184,14 @@ static void * APR_THREAD_FUNC listener_thread(apr_thread_t * thd, void *dummy)
                             rc = apr_pool_create(&pmutex, pconns);
                         }
                         if (rc == APR_SUCCESS) {
-                            apr_thread_mutex_t *mutex;
-
-                            apr_pool_tag(pmutex, "transaction-mutex");
-                            rc = apr_thread_mutex_create(&mutex,
-                                                         APR_THREAD_MUTEX_DEFAULT,
-                                                         pmutex);
-                            if (rc == APR_SUCCESS) {
-                                apr_allocator_mutex_set(allocator, mutex);
-                                apr_allocator_max_free_set(allocator,
-                                                           ap_max_mem_free);
-                                rc = apr_pool_create_ex(&ptrans, pconns, NULL,
-                                                        allocator);
-                                if (rc == APR_SUCCESS) {
-                                    apr_pool_tag(ptrans, "transaction");
-                                    apr_allocator_owner_set(allocator, ptrans);
-                                }
-                            }
+                          apr_allocator_max_free_set(allocator,
+                                                     ap_max_mem_free);
+                          rc = apr_pool_create_ex(&ptrans, pconns, NULL,
+                                                  allocator);
+                          if (rc == APR_SUCCESS) {
+                            apr_pool_tag(ptrans, "transaction");
+                            apr_allocator_owner_set(allocator, ptrans);
+                          }
                         }
                         if (rc != APR_SUCCESS) {
                             ap_log_error(APLOG_MARK, APLOG_CRIT, rc,
@@ -2210,7 +2201,6 @@ static void * APR_THREAD_FUNC listener_thread(apr_thread_t * thd, void *dummy)
                                 /* Not owned by a pool yet. Destroying pmutex
                                  * runs the mutex cleanup; do not destroy the
                                  * mutex here as well. */
-                                apr_allocator_mutex_set(allocator, NULL);
                                 apr_allocator_destroy(allocator);
                             }
                             if (pmutex) {
@@ -2991,7 +2981,7 @@ static void child_main(int child_num_arg, int child_bucket)
         if (rv != APR_SUCCESS && rv != APR_ENOTIMPL) {
             ap_log_error(APLOG_MARK, APLOG_WARNING, rv, ap_server_conf, APLOGNO(02436)
                          "WARNING: ThreadStackSize of %" APR_SIZE_T_FMT " is "
-                         "inappropriate, using default", 
+                         "inappropriate, using default",
                          ap_thread_stacksize);
         }
     }
@@ -3320,7 +3310,7 @@ static void perform_idle_server_maintenance(int child_bucket,
     }
     else if (idle_thread_count < min_spare_threads / num_buckets) {
         if (active_thread_count >= max_workers / num_buckets) {
-            if (0 == idle_thread_count) { 
+            if (0 == idle_thread_count) {
                 if (!retained->maxclients_reported) {
                     ap_log_error(APLOG_MARK, APLOG_ERR, 0, ap_server_conf, APLOGNO(00484)
                                  "server reached MaxRequestWorkers setting, "
@@ -3329,7 +3319,7 @@ static void perform_idle_server_maintenance(int child_bucket,
                     retained->maxclients_reported = 1;
                 }
              }
-             else { 
+             else {
                 if (!retained->near_maxclients_reported) {
                     ap_log_error(APLOG_MARK, APLOG_ERR, 0, ap_server_conf, APLOGNO(10159)
                             "server is within MinSpareThreads of "
@@ -3425,7 +3415,7 @@ static void server_main_loop(int remaining_children_to_start)
             child_slot = ap_find_child_by_pid(&pid);
             if (processed_status == APEXIT_CHILDFATAL) {
                 /* fix race condition found in PR 39311
-                 * A child created at the same time as a graceful happens 
+                 * A child created at the same time as a graceful happens
                  * can find the lock missing and create a fatal error.
                  * It is not fatal for the last generation to be in this state.
                  */
@@ -3738,13 +3728,13 @@ static int event_run(apr_pool_t * _pconf, apr_pool_t * plog, server_rec * s)
     return OK;
 }
 
-static void setup_slave_conn(conn_rec *c, void *csd) 
+static void setup_slave_conn(conn_rec *c, void *csd)
 {
     event_conn_state_t *mcs;
     event_conn_state_t *cs;
-    
+
     mcs = ap_get_module_config(c->master->conn_config, &mpm_event_module);
-    
+
     cs = apr_pcalloc(c->pool, sizeof(*cs));
     cs->tslot = -1;
     cs->c = c;
@@ -3757,7 +3747,7 @@ static void setup_slave_conn(conn_rec *c, void *csd)
     cs->pub = mcs->pub;
     cs->pub.state = CONN_STATE_PROCESSING;
     cs->pub.sense = CONN_SENSE_DEFAULT;
-    
+
     c->cs = &(cs->pub);
     ap_set_module_config(c->conn_config, &mpm_event_module, cs);
 }
@@ -3781,7 +3771,7 @@ static int event_protocol_switch(conn_rec *c, request_rec *r, server_rec *s,
          * other than http/1.1, this might never happen.
          */
         event_conn_state_t *cs;
-        
+
         cs = ap_get_module_config(c->conn_config, &mpm_event_module);
         cs->sc = ap_get_module_config(s->module_config, &mpm_event_module);
     }
