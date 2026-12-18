@@ -266,7 +266,7 @@ def test_include_xbithack(http):
         os.chmod(fpath, mode)
         result, _ = _check_xbithack(http.GET(f"{DIR}{doc}"))
         assert t_cmp(
-            result, "No Last-modified date ; <BODY> inc-two.shtml body  </BODY>"), \
+            result, "Has Last-modified date ; <BODY> inc-two.shtml body  </BODY>"), \
             f"XBitHack on [{oct(mode)}]"
 
     # timefmt - filter only inserted once
@@ -289,10 +289,12 @@ def test_include_xbithack(http):
         got, '<BODY> <!--#include virtual="../../inc-two.shtml"--> </BODY>'), \
         "XBitHack full [0444]"
 
+    # Group-execute no longer gates Last-Modified or 304. A completed
+    # include walk does: test.html includes inc-two.shtml, both static.
     os.chmod(fpath, 0o544)
     result, _ = _check_xbithack(http.GET(f"{DIR}{doc}"))
     assert t_cmp(
-        result, "No Last-modified date ; <BODY> inc-two.shtml body  </BODY>"), \
+        result, "Has Last-modified date ; <BODY> inc-two.shtml body  </BODY>"), \
         "XBitHack full [0544]"
 
     os.chmod(fpath, 0o554)
@@ -313,13 +315,11 @@ def test_include_xbithack(http):
     os.chmod(fpath, 0o544)
     assert t_cmp(
         http.GET(f"{DIR}{doc}", headers={"If-Modified-Since": lm}).status_code,
-        200), "XBitHack full [0544] / If-Modified-Since"
+        304), "XBitHack full [0544] / If-Modified-Since"
 
     etag_result = _check_xbithack_etag(
         http.GET(f"{DIR}{doc}", headers={"If-Modified-Since": lm}))
-    assert t_cmp(
-        etag_result, "No ETag ; <BODY> inc-two.shtml body  </BODY>"), \
-        "XBitHack full [0544] / ETag"
+    assert t_cmp(etag_result, "No ETag ; "), "XBitHack full [0544] / ETag"
 
 
 @need_module("include")

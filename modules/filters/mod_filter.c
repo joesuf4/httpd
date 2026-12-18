@@ -25,6 +25,7 @@
 #include "http_log.h"
 #include "util_filter.h"
 #include "ap_expr.h"
+#include "apr_optional.h"
 
 module AP_MODULE_DECLARE_DATA filter_module;
 
@@ -674,9 +675,83 @@ static void filter_insert(request_rec *r)
     }
 }
 
+/*
+ * True when a configured mod_filter provider named `name` would run for r.
+ * AddOutputFilterByType does not put the real filter on the chain until
+ * insert_filter; callers that only have a looked-up request can ask here.
+ * The match is the same content-type / expression test filter_lookup uses.
+ */
+APR_DECLARE_OPTIONAL_FN(int, ap_filter_provider_matches,
+                        (request_rec *r, const char *name));
+
+static int provider_matches(request_rec *r, ap_filter_provider_t *provider)
+{
+    const char *err = NULL;
+    int match = 0;
+
+    if (provider->expr) {
+        match = ap_expr_exec(r, provider->expr, &err);
+        if (err) {
+            match = 0;
+        }
+    }
+    else if (provider->types && r->content_type) {
+        const char **type = provider->types;
+        size_t len = strcspn(r->content_type, "; \t");
+
+        while (*type) {
+            if (strncmp(*type, r->content_type, len) == 0
+                && (*type)[len] == '\0') {
+                match = 1;
+                break;
+            }
+            type++;
+        }
+    }
+    return match;
+}
+
+static int ap_filter_provider_matches(request_rec *r, const char *name)
+{
+    mod_filter_cfg *cfg;
+    mod_filter_chain *p;
+
+    if (!r || !name) {
+        return 0;
+    }
+    cfg = ap_get_module_config(r->per_dir_config, &filter_module);
+    if (!cfg) {
+        return 0;
+    }
+
+    for (p = cfg->chain; p; p = p->next) {
+        ap_filter_rec_t *filter;
+        ap_filter_provider_t *provider;
+
+        if (!p->fname) {
+            continue;
+        }
+        filter = apr_hash_get(cfg->live_filters, p->fname, APR_HASH_KEY_STRING);
+        if (!filter) {
+            continue;
+        }
+        for (provider = filter->providers; provider; provider = provider->next) {
+            if (!provider->frec || !provider->frec->name
+                || strcasecmp(provider->frec->name, name) != 0) {
+                continue;
+            }
+            if (provider_matches(r, provider)) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void filter_hooks(apr_pool_t *pool)
 {
     ap_hook_insert_filter(filter_insert, NULL, NULL, APR_HOOK_MIDDLE);
+    APR_REGISTER_OPTIONAL_FN(ap_filter_provider_matches);
 }
 
 static void *filter_config(apr_pool_t *pool, char *x)

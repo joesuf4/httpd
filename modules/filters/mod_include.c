@@ -20,6 +20,7 @@
 #include "apr_hash.h"
 #include "apr_user.h"
 #include "apr_lib.h"
+#include "apr_file_io.h"
 #include "apr_optional.h"
 
 #define APR_WANT_STRFUNC
@@ -3822,21 +3823,561 @@ static apr_status_t send_parsed_content(ap_filter_t *f, apr_bucket_brigade *bb)
  * +-------------------------------------------------------+
  */
 
+/*
+ * How far an include walk may go before conditional GET is refused.
+ * A partial walk must not produce a 304: a missed include would be stale.
+ */
+#define SSI_DEP_MAX_DEPTH 16
+#define SSI_DEP_MAX_FILES 64
+#define SSI_DEP_MAX_SIZE  ((apr_off_t)(1024 * 1024))
+
+typedef struct {
+    char *value;
+    int is_file;
+} ssi_dep_target;
+
+typedef struct {
+    apr_pool_t *pool;
+    apr_hash_t *seen;
+    apr_time_t mtime;
+    const char *why;
+    const char *start_seq;
+    const char *end_seq;
+    apr_size_t start_len;
+    apr_size_t end_len;
+    int depth;
+    int nfiles;
+    int complete;
+} ssi_dep_ctx;
+
+static void ssi_dep_fail(ssi_dep_ctx *ctx, const char *why)
+{
+    ctx->complete = 0;
+    if (!ctx->why) {
+        ctx->why = why;
+    }
+}
+
+static int ssi_dep_streq(const char *p, apr_size_t n, const char *lit)
+{
+    apr_size_t i;
+
+    for (i = 0; lit[i] != '\0'; i++) {
+        if (i == n || apr_tolower(p[i]) != lit[i]) {
+            return 0;
+        }
+    }
+    return i == n;
+}
+
+/* A path the runtime would expand or dispatch is not a stable validator. */
+static int ssi_dep_dynamic(const char *val)
+{
+    const char *p;
+
+    for (p = val; *p; p++) {
+        if (*p == '$' || *p == '&' || *p == '?') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int ssi_dep_is_end(const ssi_dep_ctx *ctx, const char *p,
+                          const char *end)
+{
+    return p <= end
+           && (apr_size_t)(end - p) >= ctx->end_len
+           && memcmp(p, ctx->end_seq, ctx->end_len) == 0;
+}
+
+static const char *ssi_dep_find(const char *p, const char *end,
+                                const char *seq, apr_size_t n)
+{
+    if (n == 0) {
+        return NULL;
+    }
+    while (p < end && (apr_size_t)(end - p) >= n) {
+        if (memcmp(p, seq, n) == 0) {
+            return p;
+        }
+        p++;
+    }
+    return NULL;
+}
+
+static char *ssi_dep_unescape(apr_pool_t *p, const char *val, apr_size_t len,
+                              char quote)
+{
+    char *out = apr_palloc(p, len + 1);
+    apr_size_t i, j = 0;
+
+    for (i = 0; i < len; i++) {
+        if (quote && val[i] == '\\' && i + 1 < len && val[i + 1] == quote) {
+            i++;
+        }
+        out[j++] = val[i];
+    }
+    out[j] = '\0';
+    return out;
+}
+
+/*
+ * AddOutputFilterByType stores INCLUDES as a mod_filter provider. The
+ * harness is not on the chain until insert_filter, which a lookup does
+ * not run. Ask mod_filter whether this request's content type would
+ * dispatch INCLUDES.
+ */
+APR_DECLARE_OPTIONAL_FN(int, ap_filter_provider_matches,
+                        (request_rec *r, const char *name));
+
+static int ssi_dep_bytype_includes(request_rec *r)
+{
+    static int retrieved = 0;
+    static APR_OPTIONAL_FN_TYPE(ap_filter_provider_matches) *matches;
+
+    if (!retrieved) {
+        matches = APR_RETRIEVE_OPTIONAL_FN(ap_filter_provider_matches);
+        retrieved = 1;
+    }
+    if (!matches) {
+        return 0;
+    }
+    return matches(r, "INCLUDES");
+}
+
+/*
+ * INCLUDES is on the chain after lookup for AddOutputFilter and for
+ * server-parsed / XBitHack (include_fixup runs during the lookup).
+ * SetOutputFilter is applied later, from the dir config string.
+ * AddOutputFilterByType is matched by content type, above.
+ * The registered name is lowercased to "includes" before it is stored.
+ */
+static apr_status_t includes_filter(ap_filter_t *f, apr_bucket_brigade *bb);
+
+static int ssi_dep_will_parse(request_rec *r)
+{
+    ap_filter_t *f;
+    core_dir_config *conf;
+    const char *filters;
+
+    if (!(ap_allow_options(r) & OPT_INCLUDES)) {
+        return 0;
+    }
+
+    for (f = r->output_filters; f != NULL; f = f->next) {
+        /* frec->name is the lowercased registration name, "includes". */
+        if (f->frec && f->frec->filter_func.out_func == includes_filter) {
+            return 1;
+        }
+    }
+
+    conf = ap_get_core_module_config(r->per_dir_config);
+    filters = conf ? conf->output_filters : NULL;
+    while (filters && *filters) {
+        const char *semi;
+        apr_size_t n;
+
+        while (*filters == ' ' || *filters == '\t') {
+            filters++;
+        }
+        semi = strchr(filters, ';');
+        n = semi ? (apr_size_t)(semi - filters) : strlen(filters);
+        while (n > 0 && (filters[n - 1] == ' ' || filters[n - 1] == '\t')) {
+            n--;
+        }
+        if (n == 8 && strncasecmp(filters, "includes", 8) == 0) {
+            return 1;
+        }
+        if (!semi) {
+            break;
+        }
+        filters = semi + 1;
+    }
+    return ssi_dep_bytype_includes(r);
+}
+
+static void ssi_dep_scan(ssi_dep_ctx *ctx, request_rec *r);
+
+/* One file= or virtual= candidate. Lookup only; the subrequest is destroyed. */
+static void ssi_dep_one(ssi_dep_ctx *ctx, request_rec *parent,
+                        ssi_dep_target *t)
+{
+    request_rec *rr = NULL;
+    char *newpath = NULL;
+    apr_status_t rv;
+
+    if (!ctx->complete) {
+        return;
+    }
+    if (++ctx->nfiles > SSI_DEP_MAX_FILES) {
+        ssi_dep_fail(ctx, "too many included files");
+        return;
+    }
+
+    if (t->is_file) {
+        rv = apr_filepath_merge(&newpath, NULL, t->value,
+                                APR_FILEPATH_SECUREROOTTEST |
+                                APR_FILEPATH_NOTABSOLUTE, parent->pool);
+        if (rv != APR_SUCCESS) {
+            ssi_dep_fail(ctx, "include file path rejected");
+            return;
+        }
+        rr = ap_sub_req_lookup_file(newpath, parent, NULL);
+    }
+    else {
+        rr = ap_sub_req_lookup_uri(t->value, parent, NULL);
+    }
+
+    if (!rr || rr->status != HTTP_OK || !rr->filename
+        || rr->finfo.filetype != APR_REG
+        || !(rr->finfo.valid & APR_FINFO_MTIME)) {
+      if (!rr || (rr->status != HTTP_UNAUTHORIZED && rr->status != HTTP_FORBIDDEN))
+          ssi_dep_fail(ctx, "include did not resolve to a file");
+      if (rr) {
+        ap_destroy_sub_req(rr);
+      }
+      return;
+    }
+
+    /*
+     * server-parsed has already been rewritten to default-handler and the
+     * INCLUDES filter hung on the chain. Any other handler produces a body
+     * this mtime does not describe.
+     */
+    if (rr->handler && strcmp(rr->handler, "default-handler") != 0) {
+        ssi_dep_fail(ctx, "include is not a static file");
+        ap_destroy_sub_req(rr);
+        return;
+    }
+
+    if (rr->finfo.mtime > ctx->mtime) {
+        ctx->mtime = rr->finfo.mtime;
+    }
+
+    if (ssi_dep_will_parse(rr)) {
+        if (ctx->depth >= SSI_DEP_MAX_DEPTH) {
+            ssi_dep_fail(ctx, "include nesting too deep");
+            ap_destroy_sub_req(rr);
+            return;
+        }
+        ctx->depth++;
+        ssi_dep_scan(ctx, rr);
+        ctx->depth--;
+    }
+
+    ap_destroy_sub_req(rr);
+}
+
+/* Copy include targets out of buf. buf is only valid for this call. */
+static void ssi_dep_parse(ssi_dep_ctx *ctx, const char *buf, apr_size_t len,
+                          apr_array_header_t *targets)
+{
+    const char *p = buf;
+    const char *end = buf + len;
+
+    while (ctx->complete
+           && (p = ssi_dep_find(p, end, ctx->start_seq, ctx->start_len)) != NULL) {
+        const char *name;
+        apr_size_t name_len;
+        int is_include;
+
+        p += ctx->start_len;
+        name = p;
+        while (p < end && !apr_isspace(*p) && !ssi_dep_is_end(ctx, p, end)) {
+            p++;
+        }
+        if (p == end) {
+            ssi_dep_fail(ctx, "truncated SSI directive");
+            return;
+        }
+        name_len = (apr_size_t)(p - name);
+
+        if (ssi_dep_streq(name, name_len, "exec")) {
+            ssi_dep_fail(ctx, "exec directive");
+            return;
+        }
+        is_include = ssi_dep_streq(name, name_len, "include");
+
+        for (;;) {
+            const char *mark = p;
+            const char *aname, *val;
+            apr_size_t aname_len, val_len;
+            char quote;
+
+            while (p < end && apr_isspace(*p)) {
+                p++;
+            }
+            if (p == end) {
+                ssi_dep_fail(ctx, "truncated SSI directive");
+                return;
+            }
+            if (ssi_dep_is_end(ctx, p, end)) {
+                p += ctx->end_len;
+                break;
+            }
+
+            aname = p;
+            while (p < end && !apr_isspace(*p) && *p != '='
+                   && !ssi_dep_is_end(ctx, p, end)) {
+                p++;
+            }
+            if (p == end) {
+                ssi_dep_fail(ctx, "truncated SSI directive");
+                return;
+            }
+            aname_len = (apr_size_t)(p - aname);
+            if (aname_len == 0) {
+                ssi_dep_fail(ctx, "unparsed SSI directive");
+                return;
+            }
+
+            while (p < end && apr_isspace(*p)) {
+                p++;
+            }
+            if (p == end) {
+                ssi_dep_fail(ctx, "truncated SSI directive");
+                return;
+            }
+            if (*p != '=') {
+                if (p == mark) {
+                    ssi_dep_fail(ctx, "unparsed SSI directive");
+                    return;
+                }
+                continue;
+            }
+            p++;
+            while (p < end && apr_isspace(*p)) {
+                p++;
+            }
+            if (p == end) {
+                ssi_dep_fail(ctx, "truncated SSI directive");
+                return;
+            }
+
+            quote = 0;
+            if (*p == '"' || *p == '\'' || *p == '`') {
+                quote = *p++;
+            }
+            val = p;
+            if (quote) {
+                while (p < end && *p != quote) {
+                    if (*p == '\\' && (apr_size_t)(end - p) > 1
+                        && p[1] == quote) {
+                        p += 2;
+                    }
+                    else {
+                        p++;
+                    }
+                }
+                if (p == end) {
+                    ssi_dep_fail(ctx, "truncated SSI directive");
+                    return;
+                }
+                val_len = (apr_size_t)(p - val);
+                p++;
+            }
+            else {
+                while (p < end && !apr_isspace(*p)) {
+                    p++;
+                }
+                val_len = (apr_size_t)(p - val);
+            }
+
+            if (is_include) {
+                int is_file = ssi_dep_streq(aname, aname_len, "file");
+                int is_virt = ssi_dep_streq(aname, aname_len, "virtual")
+                              || ssi_dep_streq(aname, aname_len, "onerror");
+                char *copied;
+                ssi_dep_target *t;
+
+                if (!is_file && !is_virt) {
+                    ssi_dep_fail(ctx, "include attribute is not a file");
+                    return;
+                }
+                copied = ssi_dep_unescape(ctx->pool, val, val_len, quote);
+                if (ssi_dep_dynamic(copied)) {
+                    ssi_dep_fail(ctx, "include path is not a literal");
+                    return;
+                }
+                t = apr_array_push(targets);
+                t->value = copied;
+                t->is_file = is_file;
+            }
+        }
+    }
+}
+
+static apr_array_header_t *ssi_dep_read(ssi_dep_ctx *ctx, request_rec *r)
+{
+    apr_array_header_t *targets;
+    apr_pool_t *scratch;
+    apr_file_t *fd = NULL;
+    apr_status_t rv;
+    char *buf;
+    apr_size_t len, got = 0;
+
+    targets = apr_array_make(ctx->pool, 4, sizeof(ssi_dep_target));
+    if (r->finfo.size == 0) {
+        return targets;
+    }
+
+    apr_pool_create(&scratch, ctx->pool);
+    apr_pool_tag(scratch, "ssi_dep");
+
+    len = (apr_size_t)r->finfo.size;
+    buf = apr_palloc(scratch, len + 1);
+    rv = apr_file_open(&fd, r->filename, APR_READ | APR_BINARY,
+                       APR_OS_DEFAULT, scratch);
+    if (rv == APR_SUCCESS) {
+        rv = apr_file_read_full(fd, buf, len, &got);
+        apr_file_close(fd);
+        if (rv == APR_SUCCESS && got != len) {
+            rv = APR_EOF;
+        }
+    }
+    if (rv != APR_SUCCESS) {
+        ssi_dep_fail(ctx, "could not read parsed file");
+        apr_pool_destroy(scratch);
+        return NULL;
+    }
+    buf[len] = '\0';
+    ssi_dep_parse(ctx, buf, len, targets);
+    apr_pool_destroy(scratch);
+    return targets;
+}
+
+static void ssi_dep_scan(ssi_dep_ctx *ctx, request_rec *r)
+{
+    const char *key;
+    apr_array_header_t *targets;
+    int i;
+
+    if (!ctx->complete || !r->filename) {
+        return;
+    }
+
+    key = apr_pstrdup(ctx->pool, r->filename);
+    if (apr_hash_get(ctx->seen, key, APR_HASH_KEY_STRING)) {
+        return;
+    }
+    apr_hash_set(ctx->seen, key, APR_HASH_KEY_STRING, &ctx->complete);
+
+    if (!(r->finfo.valid & APR_FINFO_SIZE) || r->finfo.size < 0
+        || r->finfo.size > SSI_DEP_MAX_SIZE) {
+        ssi_dep_fail(ctx, "parsed file is too large to scan");
+        return;
+    }
+
+    targets = ssi_dep_read(ctx, r);
+    if (!ctx->complete || !targets) {
+        return;
+    }
+
+    for (i = 0; i < targets->nelts && ctx->complete; i++) {
+        ssi_dep_one(ctx, r, &((ssi_dep_target *)targets->elts)[i]);
+    }
+}
+
+/*
+ * default_handler writes Last-Modified and calls ap_meets_conditions
+ * after filter init, before this filter sees the body. The mtime used
+ * for both has to cover every include by the time includes_setup returns.
+ * Called only for SSILastModified on. Subrequests are skipped:
+ * ap_set_sub_req_protocol already refuses 304, and their headers are not
+ * the client response.
+ */
+static void ssi_fold_include_mtime(request_rec *r)
+{
+    include_server_config *sconf;
+    ssi_dep_ctx ctx;
+
+    if (apr_table_get(r->notes, "ssi-include-mtime")) {
+        return;
+    }
+    apr_table_setn(r->notes, "ssi-include-mtime", "1");
+
+    /* The filter removes itself in this case and the raw file is served. */
+    if (!(ap_allow_options(r) & OPT_INCLUDES)) {
+        return;
+    }
+
+    if (!r->filename || r->finfo.filetype != APR_REG
+        || !(r->finfo.valid & APR_FINFO_MTIME)
+        || !(r->finfo.valid & APR_FINFO_SIZE)) {
+        r->no_local_copy = 1;
+        return;
+    }
+
+    sconf = ap_get_module_config(r->server->module_config, &include_module);
+    ctx.pool = r->pool;
+    ctx.seen = apr_hash_make(r->pool);
+    ctx.mtime = r->mtime > r->finfo.mtime ? r->mtime : r->finfo.mtime;
+    ctx.why = NULL;
+    ctx.start_seq = sconf->default_start_tag;
+    ctx.end_seq = sconf->default_end_tag;
+    ctx.start_len = strlen(ctx.start_seq);
+    ctx.end_len = strlen(ctx.end_seq);
+    ctx.depth = 0;
+    ctx.nfiles = 0;
+    ctx.complete = 1;
+
+    if (ctx.start_len == 0 || ctx.end_len == 0) {
+        ssi_dep_fail(&ctx, "SSI delimiters are empty");
+    }
+    else {
+        ssi_dep_scan(&ctx, r);
+    }
+
+    /*
+     * Publish every mtime the walk actually saw, including when a later
+     * directive makes the walk incomplete. no_local_copy below is what
+     * refuses the 304; dropping the mtime here left Last-Modified on the
+     * parent file alone.
+     */
+    if (ctx.mtime > r->finfo.mtime) {
+        ap_log_rerror(APLOG_MARK, APLOG_DEBUG, 0, r,
+                      "mod_include: folded newer include mtime into %s",
+                      r->filename);
+        r->finfo.mtime = ctx.mtime;
+        r->finfo.valid |= APR_FINFO_MTIME;
+    }
+    ap_update_mtime(r, ctx.mtime);
+
+    if (!ctx.complete) {
+        r->no_local_copy = 1;
+        ap_log_rerror(APLOG_MARK, APLOG_DEBUG, 0, r,
+                      "mod_include: %s; conditional GET disabled for %s",
+                      ctx.why ? ctx.why : "include mtime walk incomplete",
+                      r->filename);
+    }
+}
+
 static int includes_setup(ap_filter_t *f)
 {
     include_dir_config *conf = ap_get_module_config(f->r->per_dir_config,
                                                     &include_module);
 
-    /* When our xbithack value isn't set to full or our platform isn't
-     * providing group-level protection bits or our group-level bits do not
-     * have group-execite on, we will set the no_local_copy value to 1 so
-     * that we will not send 304s.
+    /*
+     * mod_filter inits every provider of a ByType harness, including for
+     * requests whose content type will not run INCLUDES. Do not walk or
+     * suppress validators for those.
      */
-    if ((conf->xbithack != XBITHACK_FULL)
-        || !(f->r->finfo.valid & APR_FINFO_GPROT)
-        || !(f->r->finfo.protection & APR_GEXECUTE)) {
-        f->r->no_local_copy = 1;
+    if (f->frec && f->frec->filter_func.out_func != includes_filter
+        && !ssi_dep_bytype_includes(f->r)) {
+        return OK;
     }
+
+    /*
+     * SSILastModified off: do not read includes or look them up. The
+     * directive is off by default (UNSET). On is the only path that
+     * folds include mtimes into the validator before the handler runs.
+     */
+    if (f->r->main == NULL && conf->lastmodified > 0) {
+        ssi_fold_include_mtime(f->r);
+    }
+    else
+      f->r->no_local_copy = 1;
 
     /* Don't allow ETag headers to be generated - see RFC2616 - 13.3.4.
      * We don't know if we are going to be including a file or executing
@@ -3947,10 +4488,26 @@ static apr_status_t includes_filter(ap_filter_t *f, apr_bucket_brigade *b)
      *
      * SSILastModified on means we *should* set the Last-Modified field
      * if not present, or respect an existing value if present.
+     *
+     * The main-request include walk has already folded every included
+     * file it could see into r->finfo.mtime. That value is the outbound
+     * Last-Modified, including when it is newer than the parent file.
+     * Do not leave the header default_handler wrote from the parent, and
+     * do not unset it on a later brigade.
      */
 
     /* Must we respect the last modified header? By default, no */
-    if (conf->lastmodified > 0) {
+    if (r->main == NULL
+        && !r->no_local_copy
+        && apr_table_get(r->notes, "ssi-include-mtime")
+        && (r->finfo.valid & APR_FINFO_MTIME)) {
+        if (!apr_table_get(r->notes, "ssi-include-mtime-sent")) {
+            ap_update_mtime(r, r->finfo.mtime);
+            ap_set_last_modified(r);
+            apr_table_setn(r->notes, "ssi-include-mtime-sent", "1");
+        }
+    }
+    else if (conf->lastmodified > 0) {
 
         /* update the last modified if we have a valid time, and only if
          * we don't already have a valid last modified.
@@ -3971,6 +4528,12 @@ static apr_status_t includes_filter(ap_filter_t *f, apr_bucket_brigade *b)
         && (r->finfo.protection & APR_GEXECUTE))) {
         ap_update_mtime(r, r->finfo.mtime);
         ap_set_last_modified(r);
+    }
+    else if (!r->no_local_copy && (r->finfo.valid & APR_FINFO_MTIME)) {
+        if (!apr_table_get(r->headers_out, "Last-Modified")) {
+            ap_update_mtime(r, r->finfo.mtime);
+            ap_set_last_modified(r);
+        }
     }
     else {
         apr_table_unset(f->r->headers_out, "Last-Modified");
